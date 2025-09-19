@@ -1,0 +1,12 @@
+# MAKEL T715 Meter Reader Dependencies
+
+# Core dependency for serial communication
+pyserial>=3.4
+
+# Optional: For enhanced serial features (already included in pyserial)
+# serial>=0.0.97
+
+# Development dependencies (optional)
+# pytest>=6.0.0
+# black>=21.0.0
+# flake8>=3.8.0
