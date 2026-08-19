@@ -2,7 +2,7 @@
 # pip install pyserial
 import argparse, time, re, json, sys
 import serial
-from datetime import datetime
+from datetime import datetime, timezone
 
 SPEED_MAP = {"0":300,"1":600,"2":1200,"3":2400,"4":4800,"5":9600,"6":19200}
 
@@ -117,7 +117,7 @@ def main():
     ident, dump = handshake_and_dump(args.port, args.serial, args.force_code, args.debug)
     data = {
         "meter_ident": ident,
-        "timestamp": datetime.utcnow().isoformat()+"Z",
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "values": parse_obis_dump(dump),
         "raw": dump
     }

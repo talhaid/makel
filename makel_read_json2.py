@@ -1,5 +1,5 @@
 import argparse, time, re, json, sys, serial
-from datetime import datetime
+from datetime import datetime, timezone
 from serial.rs485 import RS485Settings
 
 SPEED_MAP = {"0":300,"1":600,"2":1200,"3":2400,"4":4800,"5":9600,"6":19200}
@@ -86,7 +86,7 @@ def main():
     a=ap.parse_args()
 
     ident,dump=handshake(a.port, a.serial, a.force_code, a.rs485_rts, a.debug)
-    data={"meter_ident":ident,"timestamp":datetime.utcnow().isoformat()+"Z",
+    data={"meter_ident":ident,"timestamp":datetime.now(timezone.utc).isoformat(),
           "values":parse_obis(dump),"raw":dump}
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
