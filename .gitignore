@@ -128,16 +128,15 @@ dmypy.json
 # Pyre type checker
 .pyre/
 
-# Project specific
-*.json
+# Captured meter readings and run logs.
+# Scoped deliberately: a blanket *.json / *.txt rule also swallowed the
+# tracked sample dumps and expected outputs under examples/.
+/logs/
+/data/
+/output/
+/temp/
 *.csv
-*.txt
-!requirements.txt
-!README.txt
-logs/
-data/
-output/
-temp/
+!examples/*.csv
 
 # Editor files
 .vscode/
