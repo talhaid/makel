@@ -1,185 +1,178 @@
-# MAKEL T715 Meter Reader
+# IEC 62056-21 Meter Reader
 
-A Python library and command-line tools for reading data from MAKEL T715 electric meters using the IEC 62056-21 protocol (Mode C) over serial communication.
+Read electricity meters that speak **IEC 62056-21 Mode C** over a serial line, and get their OBIS registers back as named, typed JSON.
 
-## Features
+Developed and field-tested against a **MAKEL T715** three-phase meter, over both an optical probe and a USB-RS485 converter. The protocol itself is vendor-neutral, so meters from other manufacturers that implement Mode C should work; the OBIS name map is the part most likely to need extending.
 
-- **Multiple Output Formats**: Support for basic text output, cleaned JSON, and compact JSON formats
-- **Serial Communication**: Full IEC 62056-21 Mode C protocol implementation
-- **RS485 Support**: Optional RTS control for USB-RS485 converters
-- **OBIS Code Parsing**: Automatic parsing and mapping of standard OBIS codes to meaningful names
-- **Flexible Speed Negotiation**: Auto-detection of meter communication speed (300-19200 baud)
-- **Error Handling**: Robust error handling and connection recovery
-- **Multiple Variants**: Different scripts optimized for various use cases
-
-## Requirements
-
-- Python 3.7+
-- PySerial library
-- Serial port access (COM port on Windows, /dev/ttyUSB* on Linux)
-- MAKEL T715 electric meter with optical or RS485 interface
-
-## Installation
-
-1. Clone this repository:
-```bash
-git clone https://github.com/yourusername/makel-reader.git
-cd makel-reader
+```console
+$ iec62056 --port COM4 --format compact
 ```
 
-2. Install dependencies:
+```json
+{
+  "meter_ident": "/MSY6<2>---(T715.K0Y.0000)",
+  "read_utc": "2025-09-10T09:52:57.184213+00:00",
+  "values": {
+    "meter_number": "100000001",
+    "firmware": "V10.20",
+    "meter_datetime_local": "2025-09-10T12:52:54",
+    "total_active_energy_kWh": 118.671,
+    "t1_kWh": 45.221,
+    "t2_kWh": 38.114,
+    "t3_kWh": 21.902,
+    "t4_kWh": 13.434,
+    "max_demand_import_kW": 2.868,
+    "max_demand_import_kW_time": "25-09-08,11:52",
+    "V_L1": 230.4, "V_L2": 229.1, "V_L3": 231.8,
+    "I_L1": 1.42, "I_L2": 1.08, "I_L3": 0.96,
+    "frequency_Hz": 50.01,
+    "apparent_power_kVA": 0.812,
+    "tariff_periods": [
+      { "period": 1, "t1": 41.008, "t2": 34.552, "t3": 19.771, "t4": 12.006 }
+    ],
+    "max_demand_periods": [
+      { "period": 1, "kW": 2.541, "time": "25-08-27,19:14" }
+    ]
+  }
+}
+```
+
+## Try it without a meter
+
+A recorded data block ships with the repository, so the parser can be exercised with no hardware attached:
+
 ```bash
-pip install -r requirements.txt
+python -m iec62056 --replay examples/sample_dump.txt --format compact
+```
+
+`--replay` accepts any file containing a raw OBIS block. A leading identification line, if present, is used as `meter_ident`.
+
+## Install
+
+Requires Python 3.9+ and [pyserial](https://pyserial.readthedocs.io/).
+
+```bash
+git clone https://github.com/talhaid/makel.git
+cd makel
+pip install -e .
+```
+
+That installs an `iec62056` command. Without installing, `python -m iec62056` works the same from the repository root once `pip install -r requirements.txt` has run.
+
+On Linux, serial port access usually needs group membership:
+
+```bash
+sudo usermod -a -G dialout $USER   # log out and back in
 ```
 
 ## Usage
 
-### Basic Usage
-
-**Simple text output:**
-```bash
-python makel_read_basic.py --port COM4
+```
+iec62056 (--port PORT | --replay FILE) [options]
 ```
 
-**JSON output with full details:**
-```bash
-python makel_read_json_full.py --port COM4 --compact
-```
+### Meter
 
-**Clean JSON output:**
-```bash
-python makel_read_clean.py --port COM4 --json
-```
+| Option | Description |
+|---|---|
+| `--port PORT` | Serial port — `COM4` on Windows, `/dev/ttyUSB0` on Linux |
+| `--address DIGITS` | Address one meter when several share a bus |
+| `--force-code {0..6}` | Skip speed negotiation: `0`=300 … `5`=9600, `6`=19200 baud |
+| `--rs485-rts` | Drive RTS for direction control, as some USB-RS485 converters require |
+| `--timeout SECONDS` | How long to wait for the data block (default `6.0`) |
+| `--replay FILE` | Parse a recorded block instead of opening a port |
 
-### Common Options
+### Output
 
-- `--port PORTNAME`: Serial port (e.g., COM4 on Windows, /dev/ttyUSB0 on Linux)
-- `--serial-no NUMBER`: Specific meter serial number (optional)
-- `--force-code CODE`: Force specific speed code (0-6)
-- `--use-rts`: Enable RTS control for RS485 converters
-- `--debug`: Enable debug output
-- `--compact`: Use compact JSON format (for json_full script)
-- `--timeout SECONDS`: Read timeout in seconds
+| Option | Description |
+|---|---|
+| `--format {json,compact,text}` | Output shape (default `json`) |
+| `--raw` | Include the raw OBIS block in JSON output |
+| `--csv FILE` | Append each reading to a CSV log |
+| `--every SECONDS` | Poll continuously instead of reading once |
+| `--debug` | Trace the handshake on stderr |
+
+### Formats
+
+- **`json`** — every register the meter reported, including each historical billing period as its own `t1_kWh_01`-style key.
+- **`compact`** — the same data with history folded into `tariff_periods` and `max_demand_periods` arrays and never-populated slots dropped. Meters report a fixed number of period registers whether or not they have been used, so a raw parse is mostly zeroes.
+- **`text`** — the identification message and the raw block, unparsed. Useful when adding support for a new meter.
 
 ### Examples
 
-**Read from Windows COM port:**
 ```bash
-python makel_read_json_full.py --port COM4 --debug
+# One reading, every register
+iec62056 --port COM4
+
+# Log to CSV once a minute
+iec62056 --port COM4 --format compact --every 60 --csv readings.csv
+
+# RS485 converter that needs RTS direction control
+iec62056 --port /dev/ttyUSB0 --rs485-rts
+
+# Meter that will not negotiate: force 19200 baud
+iec62056 --port COM4 --force-code 6 --debug
+
+# Inspect the raw block while adding a new meter
+iec62056 --port COM4 --format text
 ```
 
-**Read from Linux USB-Serial:**
-```bash
-python makel_read_json_full.py --port /dev/ttyUSB0
+With `--every`, each reading is printed as a single JSON line so the stream can be piped straight into a log processor. A failed read is reported on stderr and the loop continues, since a meter is expected to be intermittently unreachable over a long collection.
+
+## Use as a library
+
+```python
+from iec62056 import compact, parse_dump, read_meter
+
+ident, block = read_meter(port="COM4", timeout=6.0)
+values = compact(parse_dump(block))
+print(values["total_active_energy_kWh"])
 ```
 
-**Read with RS485 converter:**
-```bash
-python makel_read_clean.py --port COM4 --use-rts
-```
+`parse_dump` is pure text processing with no serial dependency, so it can be tested and reused against captured blocks.
 
-**Force specific communication speed:**
-```bash
-python makel_read_basic.py --port COM4 --force-code 6
-```
+## How Mode C works
 
-**Continuous reading (clean script):**
-```bash
-python makel_read_clean.py --port COM4 --every 60 --json
-```
+1. **Sign-on** — open the port at 300 baud, 7E1, and send `/?!` (or `/?<address>!`).
+2. **Identification** — the meter replies `/XXXZ<ident>`, where `XXX` is the manufacturer ID and `Z` is the baud rate identification character.
+3. **Acknowledge** — send `<ACK>0Z0` to request that speed, then switch the local port to it.
+4. **Data block** — the meter transmits its OBIS registers, terminated by `!`.
 
-## Output Formats
+Three deviations from that ideal are handled, all observed on real hardware:
 
-### Basic Output
-The `makel_read_basic.py` script provides simple text output showing the meter identification and raw OBIS data dump.
+- Some USB adapters never deliver the 300 baud reply, so the sign-on is retried at 9600.
+- Some meters return the speed code as `<n>` rather than in the standard position; a trailing-digit scan is the last resort.
+- A converter that cannot sustain the negotiated speed produces a clean handshake and an empty block, so 19200 and 9600 are retried before giving up.
 
-### JSON Output
-The JSON scripts parse OBIS codes into meaningful field names:
+## OBIS mapping
 
-- `total_active_energy_kWh`: Total active energy consumption
-- `t1_kWh`, `t2_kWh`, `t3_kWh`, `t4_kWh`: Tariff period energy values
-- `max_demand_import_kW`: Maximum demand
-- `V_L1`, `V_L2`, `V_L3`: Phase voltages
-- `I_L1`, `I_L2`, `I_L3`: Phase currents
-- `frequency_Hz`: Line frequency
-- `firmware`: Meter firmware version
-- `clock_date`, `clock_time`: Meter internal clock
+| OBIS | Field | | OBIS | Field |
+|---|---|---|---|---|
+| `0.0.0` | `meter_number` | | `1.6.0` | `max_demand_import_kW` |
+| `0.2.0` | `firmware` | | `31.7.0` / `51.7.0` / `71.7.0` | `I_L1` / `I_L2` / `I_L3` |
+| `0.9.1` / `0.9.2` | `clock_time` / `clock_date` | | `32.7.0` / `52.7.0` / `72.7.0` | `V_L1` / `V_L2` / `V_L3` |
+| `1.8.0` | `total_active_energy_kWh` | | `9.7.0` | `apparent_power_kVA` |
+| `1.8.1`–`1.8.4` | `t1_kWh`–`t4_kWh` | | `14.7.0` | `frequency_Hz` |
 
-### Compact Format
-The compact format groups related data:
-- `tariff_periods`: Array of tariff period data
-- `max_demand_periods`: Historical maximum demand data
+Unmapped addresses are kept under their numeric form — `0.8.0` becomes `0_8_0`, with its unit in `0_8_0_unit` — so nothing the meter reports is discarded. Extend `OBIS_NAMES` in [`iec62056/obis.py`](iec62056/obis.py) to name more of them.
 
-## Script Variants
-
-| Script | Description | Best For |
-|--------|-------------|----------|
-| `makel_read_basic.py` | Simple text output | Quick testing, debugging |
-| `makel_read_clean.py` | Clean JSON with continuous reading | Production monitoring |
-| `makel_read_json.py` | Standard JSON output | Basic automation |
-| `makel_read_json2.py` | JSON with enhanced error handling | Reliable data collection |
-| `makel_read_json_full.py` | Full-featured JSON with compact mode | Complete data analysis |
-
-## Communication Protocol
-
-This library implements the IEC 62056-21 Mode C protocol:
-
-1. **Identification**: Send `/?!` at 300 baud
-2. **Speed Negotiation**: Parse meter response for speed code
-3. **Acknowledgment**: Send ACK with desired speed code
-4. **Data Reading**: Switch to higher speed and read OBIS data
-5. **Parsing**: Convert OBIS codes to structured data
+`meter_datetime_local` combines the meter's own date and time registers. It is the meter's local clock, which carries no UTC offset and may drift; `read_utc` is the host's timestamp for the read.
 
 ## Troubleshooting
 
-### Common Issues
+**`No identification message received`**
+Check the port name and the wiring, confirm no other program holds the port open, and try `--rs485-rts` if using an RS485 converter. `--debug` shows each handshake step.
 
-**"Kimlik alınamadı" (Identity not received):**
-- Check physical connection to meter
-- Verify correct COM port
-- Try `--use-rts` for RS485 converters
-- Ensure meter is in correct mode
+**Empty or truncated data block**
+Raise `--timeout`, or pin the speed with `--force-code 5` (9600). Long or poor-quality cable runs often will not sustain 19200 baud.
 
-**Timeout errors:**
-- Increase timeout with `--timeout 10`
-- Check cable quality
-- Verify meter compatibility
-
-**Permission errors on Linux:**
-- Add user to dialout group: `sudo usermod -a -G dialout $USER`
-- Or run with sudo (not recommended)
-
-### Debug Mode
-
-Enable debug output to see communication details:
-```bash
-python makel_read_json_full.py --port COM4 --debug
-```
-
-This shows:
-- Baud rate negotiations
-- Raw data transmission
-- Protocol handshake steps
-- Error details
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+**`Permission denied` on Linux**
+Add yourself to the `dialout` group as shown above rather than running as root.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Acknowledgments
-
-- Based on IEC 62056-21 standard for meter communication
-- Developed for MAKEL T715 electric meters
-- Supports various USB-Serial and RS485 converters
+MIT — see [LICENSE](LICENSE).
 
 ## Disclaimer
 
-This software is provided as-is for educational and monitoring purposes. Always ensure compliance with local regulations when connecting to electric meters. The authors are not responsible for any damage or regulatory violations resulting from the use of this software.
+Provided as-is for monitoring and educational use. Ensure you are permitted to connect to the meter you are reading; metering equipment is frequently subject to regulation and utility sealing requirements.
