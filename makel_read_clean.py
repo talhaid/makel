@@ -76,7 +76,7 @@ def _to_float(val_with_unit):
     v = v.replace(',', '.')  # ihtimale karşı
     try:
         return float(v)
-    except:
+    except ValueError:
         return None
 
 def parse_dump(text):
@@ -125,7 +125,7 @@ def parse_dump(text):
             y=2000+int(d[0:2]); m=int(d[3:5]); dd=int(d[6:8])
             hh=int(t[0:2]); mm=int(t[3:5]); ss=int(t[6:8])
             out["meter_datetime_local"]=f"{y:04d}-{m:02d}-{dd:02d}T{hh:02d}:{mm:02d}:{ss:02d}"
-        except: pass
+        except (ValueError, IndexError): pass
 
     return out
 

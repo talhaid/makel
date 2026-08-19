@@ -99,9 +99,10 @@ def handshake_and_dump(port, serial_no=None, force_code=None, use_rts=False, deb
                 dump = read_until_bang(s, 6.0)
                 s.close()
                 if dump.strip(): break
-            except Exception as e:
+            except (OSError, RuntimeError) as e:
+                if debug: print(f"[RETRY] {alt_code[1]} baud failed: {e}")
                 try: s.close()
-                except: pass
+                except OSError: pass
         # hâlâ yoksa bırak
     return ident, dump
 

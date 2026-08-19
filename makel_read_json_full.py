@@ -109,7 +109,7 @@ def to_float_if_value_with_unit(s: str):
         return v, u
     try:
         return float(s), None
-    except:
+    except ValueError:
         return s, None
 
 def parse_obis_dump(text: str) -> dict:
